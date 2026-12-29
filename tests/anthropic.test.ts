@@ -2,9 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { anthropic } from "../lib/ai/providers/anthropic";
 
+type CapturedRequest = {
+  messages: { role: string; content: string | { type: string; tool_use_id?: string }[] }[];
+};
 
 test("Anthropic adapter normalizes tool use and groups tool results into a user message", async () => {
-  const requests: any[] = [];
+  const requests: CapturedRequest[] = [];
   globalThis.fetch = async (_url, init) => {
     requests.push(JSON.parse(String(init?.body)));
     return Response.json({
@@ -30,6 +33,8 @@ test("Anthropic adapter normalizes tool use and groups tool results into a user 
   }, "test-key");
   assert.equal(requests[1].messages[1].role, "assistant");
   assert.equal(requests[1].messages[2].role, "user");
-  assert.equal(requests[1].messages[2].content[0].type, "tool_result");
-  assert.equal(requests[1].messages[2].content[0].tool_use_id, "tool-1");
+  const toolResults = requests[1].messages[2].content;
+  assert.ok(Array.isArray(toolResults));
+  assert.equal(toolResults[0].type, "tool_result");
+  assert.equal(toolResults[0].tool_use_id, "tool-1");
 });

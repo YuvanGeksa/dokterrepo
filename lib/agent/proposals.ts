@@ -44,9 +44,18 @@ export function isUnexpired(value: string | Date, now = Date.now()): boolean {
 
 type ProposalStatus = "pending" | "approved" | "consumed" | "committed" | "pr_pending" | "pr_opened" | "stale";
 
+type StatusFilter = {
+  eq(column: string, value: string): StatusFilter;
+  select(columns: string): { maybeSingle(): PromiseLike<{ data: unknown; error: unknown }> };
+};
+/** Only the database surface the compare-and-set uses. The Supabase admin client satisfies it. */
+export type ProposalStore = {
+  from(table: "change_proposals"): { update(values: Record<string, unknown>): StatusFilter };
+};
+
 /** Atomic database compare-and-set used to prevent duplicate approvals and writes. */
 export async function transitionProposalStatus(
-  db: any,
+  db: ProposalStore,
   input: { id: string; userId: string; from: ProposalStatus; to: ProposalStatus; extra?: Record<string, unknown>; match?: Record<string, string> },
 ): Promise<boolean> {
   let query = db.from("change_proposals")

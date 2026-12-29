@@ -9,6 +9,7 @@ import { gh } from "@/lib/github/client";
 import { hasInstalledRepositoryAccess } from "@/lib/github/access";
 import { validBranchName, validRepositorySlug } from "@/lib/github/validation";
 import { fail, handle } from "@/lib/http/guard";
+import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const title = z.string().trim().min(3).max(120).refine((value) => !/[\u0000-\u001f\u007f]/.test(value));
 const schema = z.discriminatedUnion("action", [
@@ -17,6 +18,9 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pr"), proposalId: z.string().uuid(), title, base: z.string().refine(validBranchName) }).strict(),
 ]);
 
+type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
+type GitTreeEntry = { path: string; mode: string; type: string; sha: string };
+
 type ProposalRow = {
   id: string; user_id: string; repo: string; source_branch: string; base_sha: string;
   changes: unknown; diff_hash: string; status: string; expires_at: string;
@@ -24,7 +28,7 @@ type ProposalRow = {
   working_branch: string | null; commit_sha: string | null;
 };
 
-async function getProposal(db: any, userId: string, id: string): Promise<ProposalRow | null> {
+async function getProposal(db: AdminClient, userId: string, id: string): Promise<ProposalRow | null> {
   const { data, error } = await db.from("change_proposals").select("*").eq("id", id).eq("user_id", userId).maybeSingle();
   if (error) throw error;
   return data as ProposalRow | null;
@@ -37,7 +41,7 @@ function storedChanges(row: ProposalRow): ChangeRecord[] {
   return changes;
 }
 
-async function getToken(db: any, userId: string): Promise<string | null> {
+async function getToken(db: AdminClient, userId: string): Promise<string | null> {
   const { data, error } = await db.from("github_connections").select("ciphertext,iv,auth_tag").eq("user_id", userId).maybeSingle();
   if (error) throw error;
   return data ? decryptApiKey({ ciphertext: data.ciphertext, iv: data.iv, authTag: data.auth_tag }) : null;
@@ -53,9 +57,9 @@ async function branchHead(token: string, repo: string, branch: string): Promise<
 
 async function verifyBaseFiles(token: string, repo: string, baseSha: string, changes: ChangeRecord[]) {
   const parent = await gh(token, `/repos/${repo}/git/commits/${baseSha}`);
-  const tree = await gh(token, `/repos/${repo}/git/trees/${parent.tree.sha}?recursive=1`);
+  const tree: { truncated?: boolean; tree?: GitTreeEntry[] } = await gh(token, `/repos/${repo}/git/trees/${parent.tree.sha}?recursive=1`);
   if (tree.truncated) throw new Error("The base tree is too large to verify safely. No changes were written.");
-  const entries = new Map<string, { sha: string; mode: string; type: string }>((tree.tree ?? []).map((entry: any) => [entry.path, entry]));
+  const entries = new Map((tree.tree ?? []).map((entry): [string, GitTreeEntry] => [entry.path, entry]));
   for (const change of changes) {
     const entry = entries.get(change.path);
     if (change.before === null) {

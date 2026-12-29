@@ -25,7 +25,7 @@ function diff(a: string | null, b: string | null): Line[] {
   return out;
 }
 
-export function ChangeReview({ proposalId, repo, branch, sha, changes }: Proposal) {
+export function ChangeReview({ proposalId, repo, branch, changes }: Proposal) {
   const [title, setTitle] = useState("Changes proposed by Dokter Repo");
   const [approved, setApproved] = useState(false);
   const [receipt, setReceipt] = useState<string>();
